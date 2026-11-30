@@ -1,19 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
-import lifestylelogo from "@/assets/lifestylelogo.jpeg";
+import logo from "@/assets/lepdo-logo.asset.json";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Toaster } from "@/components/ui/sonner";
 import { SalesPriceCheckView } from "@/components/SalesPriceCheckView";
@@ -40,11 +33,13 @@ import {
   DEFAULT_SETTINGS,
   type PricingSettings,
   calculateSellingPrice,
-  isMinProfitDriven,
   computeBreakdown,
   parseProducts,
   roundPrice,
   compareAtPrice,
+  ETSY_FEE_PCT,
+  SHIPPING_OPTIONS,
+  type ShippingType,
   parseJewelryQuotation,
 } from "@/lib/pricing";
 import { fmtDual, fmtUsdOnly, fmtInrOnly, getDisplayRate, setDisplayRate } from "@/lib/currency";
@@ -109,17 +104,9 @@ function Login({ onSuccess }: { onSuccess: () => void }) {
       <div className="w-full max-w-md">
         <div className="rounded-3xl bg-card p-10 shadow-elegant border border-border/60">
           <div className="flex flex-col items-center text-center">
-            <img
-              src={lifestylelogo}
-              alt="LEPDO Lifestyle"
-              className="h-24 w-24 rounded-2xl object-cover shadow-soft"
-            />
-            <h1 className="mt-6 text-3xl font-display font-semibold text-primary">
-              LEPDO Lifestyle
-            </h1>
-            <p className="mt-1 text-sm text-muted-foreground tracking-wide uppercase">
-              Etsy Pricing Studio
-            </p>
+            <img src={logo.url} alt="LEPDO Lifestyle" className="h-24 w-24 rounded-2xl object-cover shadow-soft" />
+            <h1 className="mt-6 text-3xl font-display font-semibold text-primary">LEPDO Lifestyle</h1>
+            <p className="mt-1 text-sm text-muted-foreground tracking-wide uppercase">Etsy Pricing Studio</p>
           </div>
 
           <form onSubmit={submit} className="mt-8 space-y-4">
@@ -140,9 +127,7 @@ function Login({ onSuccess }: { onSuccess: () => void }) {
                 placeholder="••••"
               />
             </div>
-            {err && (
-              <p className="text-sm text-destructive font-medium">{err}</p>
-            )}
+            {err && <p className="text-sm text-destructive font-medium">{err}</p>}
             <Button type="submit" className="w-full h-12 text-base">
               Enter Dashboard
             </Button>
@@ -193,7 +178,13 @@ function App() {
   }
 
   if (!ready) return null;
-  if (!authed) return <><Login onSuccess={() => setAuthedState(true)} /><Toaster /></>;
+  if (!authed)
+    return (
+      <>
+        <Login onSuccess={() => setAuthedState(true)} />
+        <Toaster />
+      </>
+    );
 
   function logout() {
     setAuthed(false);
@@ -211,21 +202,13 @@ function App() {
     <div className="min-h-screen flex bg-background">
       {/* Sidebar - desktop */}
       <aside className="hidden md:flex w-64 shrink-0 flex-col bg-sidebar text-sidebar-foreground">
-        <SidebarContent
-          navItems={navItems}
-          section={section}
-          setSection={setSection}
-          logout={logout}
-        />
+        <SidebarContent navItems={navItems} section={section} setSection={setSection} logout={logout} />
       </aside>
 
       {/* Sidebar - mobile drawer */}
       {mobileOpen && (
         <div className="md:hidden fixed inset-0 z-50 flex">
-          <div
-            className="absolute inset-0 bg-black/50"
-            onClick={() => setMobileOpen(false)}
-          />
+          <div className="absolute inset-0 bg-black/50" onClick={() => setMobileOpen(false)} />
           <aside className="relative w-64 bg-sidebar text-sidebar-foreground flex flex-col">
             <SidebarContent
               navItems={navItems}
@@ -252,37 +235,25 @@ function App() {
               <Menu className="h-5 w-5" />
             </button>
             <div className="min-w-0">
-              <p className="text-xs uppercase tracking-wider text-muted-foreground">
-                LEPDO Lifestyle
-              </p>
+              <p className="text-xs uppercase tracking-wider text-muted-foreground">LEPDO Lifestyle</p>
               <h2 className="truncate font-display text-xl sm:text-2xl font-semibold text-foreground">
                 {section === "calculator"
                   ? "Etsy Pricing Calculator"
                   : section === "settings"
-                  ? "Pricing Logic Settings"
-                  : section === "saved"
-                  ? "Saved SKUs & Prices"
-                  : "Sales Price Check"}
+                    ? "Pricing Logic Settings"
+                    : section === "saved"
+                      ? "Saved SKUs & Prices"
+                      : "Sales Price Check"}
               </h2>
             </div>
           </div>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={logout}
-            className="shrink-0"
-          >
+          <Button variant="outline" size="sm" onClick={logout} className="shrink-0">
             <LogOut className="h-4 w-4 mr-2" /> Logout
           </Button>
         </header>
 
         <div className="flex-1 p-4 sm:p-8 max-w-[1400px] w-full mx-auto">
-          {section === "calculator" && (
-            <CalculatorView
-              settings={settings}
-              onSaved={refreshSaved}
-            />
-          )}
+          {section === "calculator" && <CalculatorView settings={settings} onSaved={refreshSaved} />}
           {section === "settings" && (
             <SettingsView
               settings={settings}
@@ -292,9 +263,7 @@ function App() {
               }}
             />
           )}
-          {section === "saved" && (
-            <SavedView saved={saved} refresh={refreshSaved} settings={settings} />
-          )}
+          {section === "saved" && <SavedView saved={saved} refresh={refreshSaved} settings={settings} />}
           {section === "salecheck" && <SalesPriceCheckView settings={settings} />}
         </div>
       </main>
@@ -317,18 +286,10 @@ function SidebarContent({
   return (
     <>
       <div className="p-6 flex items-center gap-3 border-b border-sidebar-border/50">
-        <img
-          src={lifestylelogo}
-          alt="LEPDO"
-          className="h-11 w-11 rounded-xl object-cover shadow-soft"
-        />
+        <img src={logo.url} alt="LEPDO" className="h-11 w-11 rounded-xl object-cover shadow-soft" />
         <div className="min-w-0">
-          <p className="font-display text-lg font-semibold leading-none">
-            LEPDO
-          </p>
-          <p className="text-[10px] uppercase tracking-[0.2em] mt-1 opacity-70">
-            Lifestyle
-          </p>
+          <p className="font-display text-lg font-semibold leading-none">LEPDO</p>
+          <p className="text-[10px] uppercase tracking-[0.2em] mt-1 opacity-70">Lifestyle</p>
         </div>
       </div>
       <nav className="flex-1 p-4 space-y-1">
@@ -381,12 +342,15 @@ interface CalcRow {
   marginType: "none" | "pct" | "fixed";
   marginPct: number;
   marginUsd: number;
+  shippingType: ShippingType;
+  minProfitOn: boolean;
   expanded: boolean;
 }
 
 const DISCOUNTS = [0, 10, 20, 30, 40, 50];
 const MARGIN_PRESETS = [5, 10, 15, 20];
 const ADS_PRESETS = [5, 10, 15, 20];
+const MIN_PROFIT_INR = 5000;
 
 function cleanSkuInput(value: string): string {
   return value
@@ -396,7 +360,9 @@ function cleanSkuInput(value: string): string {
 }
 
 function cleanSkuSegment(value: string, uppercase = false): string {
-  const cleaned = cleanSkuInput(value).trim().replace(/^-+|-+$/g, "");
+  const cleaned = cleanSkuInput(value)
+    .trim()
+    .replace(/^-+|-+$/g, "");
   return uppercase ? cleaned.toUpperCase() : cleaned;
 }
 
@@ -419,57 +385,45 @@ function Dual({
   return (
     <div className={`leading-tight tabular-nums ${className}`}>
       <div>{fmtUsdOnly(value)}</div>
-      <div className={`text-[11px] ${inrClass}`}>
-        {fmtInrOnly(value * getDisplayRate())}
-      </div>
+      <div className={`text-[11px] ${inrClass}`}>{fmtInrOnly(value * getDisplayRate())}</div>
     </div>
   );
 }
 
-function calcRow(row: CalcRow, settings: PricingSettings) {
-    const opts = { adsPct: row.adsOn ? row.adsPct : 0 };
-    const rawBase = calculateSellingPrice(row.cost, settings, opts);
-    const base = Number.isFinite(rawBase) ? roundPrice(rawBase) : 0;
-
-    // A % margin is a TARGET net-profit margin: re-solve the price so that
-    // net profit ÷ selling price equals exactly that %. A fixed amount is
-    // simply added on top of the base required price.
-    let auto = base;
-    if (row.marginType === "pct" && row.marginPct > 0) {
-      const raw = calculateSellingPrice(
-        row.cost,
-        { ...settings, targetNetProfit: row.marginPct },
-        opts
-      );
-      auto = Number.isFinite(raw) ? roundPrice(raw) : 0;
-    } else if (row.marginType === "fixed") {
-      auto = roundPrice(base + row.marginUsd);
-    }
-    const marginAmount = auto - base;
-    const targetSettings =
-      row.marginType === "pct" && row.marginPct > 0
-        ? { ...settings, targetNetProfit: row.marginPct }
-        : settings;
-    const minApplied =
-      row.priceMode === "auto" && isMinProfitDriven(row.cost, targetSettings, opts);
-    const selling = row.priceMode === "auto" ? auto : row.manualPrice;
-    const bd = computeBreakdown(row.cost, selling, settings, opts);
-    const original = compareAtPrice(selling, row.discountPct);
-    return { base, marginAmount, auto, selling, bd, original, minApplied };
+function calcRow(row: CalcRow, baseSettings: PricingSettings) {
+  // The selected charge replaces the Pricing Logic shipping (never added twice)
+  const rate = baseSettings.usdInrRate > 0 ? baseSettings.usdInrRate : 1;
+  const settings = {
+    ...baseSettings,
+    shipping: SHIPPING_OPTIONS[row.shippingType].inr / rate,
+  };
+  const opts = { adsPct: row.adsOn ? row.adsPct : 0 };
+  // A % margin is the target margin itself; a fixed amount is added on top
+  // of the price solved for the saved target.
+  const target = row.marginType === "pct" ? { ...settings, targetNetProfit: row.marginPct } : settings;
+  const solved = calculateSellingPrice(row.cost, target, opts);
+  let auto = row.marginType === "fixed" ? solved + row.marginUsd : solved;
+  if (row.minProfitOn) {
+    // Lowest price that leaves the minimum profit after cost, shipping, Etsy fee and ads
+    const floor =
+      ((row.cost + settings.shipping + MIN_PROFIT_INR / rate) * 100) / (100 - ETSY_FEE_PCT - Math.max(0, opts.adsPct));
+    auto = Math.max(auto, floor);
+  }
+  const selling = row.priceMode === "auto" ? auto : row.manualPrice;
+  const bd = computeBreakdown(row.cost, selling, settings, opts);
+  const original = compareAtPrice(selling, row.discountPct);
+  return { auto, selling, bd, original };
 }
+
+const fmtPct = (n: number, digits = 1) => (Number.isFinite(n) ? `${n.toFixed(digits)}%` : "—");
+
+const INVALID_PCT_MESSAGE = `Etsy fee (${ETSY_FEE_PCT}%) + Ads + Target Margin, and Discount, must each stay below 100%.`;
 
 function useRowCalc(row: CalcRow, settings: PricingSettings) {
   return useMemo(() => calcRow(row, settings), [row, settings]);
 }
 
-
-function CalculatorView({
-  settings,
-  onSaved,
-}: {
-  settings: PricingSettings;
-  onSaved: () => void;
-}) {
+function CalculatorView({ settings, onSaved }: { settings: PricingSettings; onSaved: () => void }) {
   const [input, setInput] = useState("");
   const [currency, setCurrency] = useState<"USD" | "INR">("USD");
   const [rows, setRows] = useState<CalcRow[]>([]);
@@ -488,20 +442,19 @@ function CalculatorView({
 
   const [adsMode, setAdsMode] = useState<"on" | "off" | "manual">("on");
   const [adsManual, setAdsManual] = useState("");
+  const [shippingType, setShippingType] = useState<ShippingType>("single");
+  const [minProfitOn, setMinProfitOn] = useState(false);
 
   const discountOptions = useMemo(
     () =>
-      Array.from(
-        new Set([...DISCOUNTS.filter((d) => d > 0), settings.defaultDiscount].filter((d) => d > 0))
-      ).sort((a, b) => a - b),
-    [settings.defaultDiscount]
+      Array.from(new Set([...DISCOUNTS.filter((d) => d > 0), settings.defaultDiscount].filter((d) => d > 0))).sort(
+        (a, b) => a - b,
+      ),
+    [settings.defaultDiscount],
   );
   const marginOptions = useMemo(
-    () =>
-      Array.from(new Set([...MARGIN_PRESETS, settings.targetNetProfit].filter((d) => d > 0))).sort(
-        (a, b) => a - b
-      ),
-    [settings.targetNetProfit]
+    () => Array.from(new Set([...MARGIN_PRESETS, settings.targetNetProfit].filter((d) => d > 0))).sort((a, b) => a - b),
+    [settings.targetNetProfit],
   );
 
   // Reload the saved Pricing Logic values whenever they change (Save Logic)
@@ -516,6 +469,8 @@ function CalculatorView({
     setMarginCurrency("USD");
     setAdsMode("on");
     setAdsManual("");
+    setShippingType("single");
+    setMinProfitOn(false);
   }
   useEffect(() => {
     resetControls();
@@ -524,28 +479,33 @@ function CalculatorView({
 
   const adsCfg = useMemo(() => {
     if (adsMode === "off") return { adsOn: false, adsPct: 0 };
-    if (adsMode === "manual")
-      return { adsOn: true, adsPct: parseFloat(adsManual) || 0 };
+    if (adsMode === "manual") return { adsOn: true, adsPct: parseFloat(adsManual) || 0 };
     return { adsOn: true, adsPct: settings.adsSpend };
   }, [adsMode, adsManual, settings.adsSpend]);
 
   const discountPct =
-    discountMode === "none"
-      ? 0
-      : discountMode === "preset"
-      ? discountPreset
-      : parseFloat(discountCustom) || 0;
+    discountMode === "none" ? 0 : discountMode === "preset" ? discountPreset : parseFloat(discountCustom) || 0;
 
   const marginCfg = useMemo(() => {
     if (marginMode === "none") return { marginType: "none" as const, marginPct: 0, marginUsd: 0 };
-    if (marginMode === "preset")
-      return { marginType: "pct" as const, marginPct: marginPreset, marginUsd: 0 };
+    if (marginMode === "preset") return { marginType: "pct" as const, marginPct: marginPreset, marginUsd: 0 };
     const v = parseFloat(marginCustom) || 0;
-    if (marginKind === "pct")
-      return { marginType: "pct" as const, marginPct: v, marginUsd: 0 };
+    if (marginKind === "pct" && marginCustom.trim() === "")
+      return { marginType: "none" as const, marginPct: 0, marginUsd: 0 };
+    if (marginKind === "pct") return { marginType: "pct" as const, marginPct: v, marginUsd: 0 };
     const usd = marginCurrency === "INR" ? v / (settings.usdInrRate || 1) : v;
     return { marginType: "fixed" as const, marginPct: 0, marginUsd: usd };
   }, [marginMode, marginPreset, marginKind, marginCustom, marginCurrency, settings.usdInrRate]);
+
+  // Recalculate existing results as soon as a control changes
+  function patchRows(patch: Partial<CalcRow>) {
+    setRows((rs) => rs.map((r) => ({ ...r, ...patch })));
+  }
+  useEffect(() => patchRows({ discountPct }), [discountPct]);
+  useEffect(() => patchRows(marginCfg), [marginCfg]);
+  useEffect(() => patchRows(adsCfg), [adsCfg]);
+  useEffect(() => patchRows({ shippingType }), [shippingType]);
+  useEffect(() => patchRows({ minProfitOn }), [minProfitOn]);
 
   function buildRows(parsed: { name: string; cost: number; note?: string }[]) {
     const nextRows: CalcRow[] = parsed.map((p, i) => {
@@ -563,6 +523,8 @@ function CalculatorView({
         discountPct,
         ...adsCfg,
         ...marginCfg,
+        shippingType,
+        minProfitOn,
         expanded: false,
       };
     });
@@ -572,6 +534,11 @@ function CalculatorView({
   }
 
   function calculate() {
+    const targetPct = marginCfg.marginType === "pct" ? marginCfg.marginPct : settings.targetNetProfit;
+    if (ETSY_FEE_PCT + Math.max(0, adsCfg.adsPct) + Math.max(0, targetPct) >= 100 || discountPct >= 100) {
+      toast.error(INVALID_PCT_MESSAGE);
+      return;
+    }
     // A pasted quotation table is detected automatically; otherwise free-form lines.
     const quoted = parseJewelryQuotation(input, settings.usdInrRate);
     if (quoted.length >= 2) {
@@ -580,7 +547,7 @@ function CalculatorView({
           name: it.name,
           cost: it.cost,
           note: `₹${it.inr.toLocaleString("en-IN")}`,
-        }))
+        })),
       );
       return;
     }
@@ -596,11 +563,8 @@ function CalculatorView({
       parsed.map((p) => ({
         name: p.name,
         cost: p.cost,
-        note:
-          p.currency === "INR"
-            ? `₹${p.amount.toLocaleString("en-IN")}`
-            : undefined,
-      }))
+        note: p.currency === "INR" ? `₹${p.amount.toLocaleString("en-IN")}` : undefined,
+      })),
     );
   }
 
@@ -613,7 +577,7 @@ function CalculatorView({
           next.skuManual = next.sku !== next.skuAuto;
         }
         return next;
-      })
+      }),
     );
   }
 
@@ -623,7 +587,7 @@ function CalculatorView({
         if (!force && r.skuManual) return r;
         const sku = generatedSku(value, r.name);
         return { ...r, sku, skuAuto: sku, skuManual: false };
-      })
+      }),
     );
   }
 
@@ -643,6 +607,10 @@ function CalculatorView({
   }
 
   async function saveRow(r: CalcRow, selling: number, original: number, netProfit: number, margin: number) {
+    if (!Number.isFinite(selling + original)) {
+      toast.error(INVALID_PCT_MESSAGE);
+      return;
+    }
     try {
       await addSaved({
         id: `${Date.now()}-${r.id}`,
@@ -665,23 +633,33 @@ function CalculatorView({
 
   async function saveAll() {
     if (!rows.length) return;
+    const invalid = rows.some((r) => {
+      const { selling, original } = calcRow(r, settings);
+      return !Number.isFinite(selling + original);
+    });
+    if (invalid) {
+      toast.error(INVALID_PCT_MESSAGE);
+      return;
+    }
     const stamp = Date.now();
     try {
-      await Promise.all(rows.map(async (r, i) => {
-        const { selling, original, bd } = calcRow(r, settings);
-        await addSaved({
-          id: `${stamp}-${r.id}-${i}`,
-          date: new Date().toISOString(),
-          sku: r.sku.trim(),
-          productName: r.name,
-          cost: r.cost,
-          sellingPrice: selling,
-          originalPrice: original,
-          discountPct: r.discountPct,
-          netProfit: bd.netProfit,
-          netMargin: bd.netProfitPct,
-        });
-      }));
+      await Promise.all(
+        rows.map(async (r, i) => {
+          const { selling, original, bd } = calcRow(r, settings);
+          await addSaved({
+            id: `${stamp}-${r.id}-${i}`,
+            date: new Date().toISOString(),
+            sku: r.sku.trim(),
+            productName: r.name,
+            cost: r.cost,
+            sellingPrice: selling,
+            originalPrice: original,
+            discountPct: r.discountPct,
+            netProfit: bd.netProfit,
+            netMargin: bd.netProfitPct,
+          });
+        }),
+      );
       onSaved();
       toast.success(`Saved all ${rows.length} item${rows.length > 1 ? "s" : ""}.`);
     } catch {
@@ -689,8 +667,7 @@ function CalculatorView({
     }
   }
 
-  const selectCls =
-    "h-9 rounded-md border border-input bg-background px-2 text-sm";
+  const selectCls = "h-9 rounded-md border border-input bg-background px-2 text-sm";
 
   return (
     <div className="space-y-6 pb-24 md:pb-0">
@@ -729,9 +706,7 @@ function CalculatorView({
 
             {/* Discount */}
             <div className="flex flex-col gap-1">
-              <Label className="text-[10px] uppercase tracking-wider text-muted-foreground">
-                Discount
-              </Label>
+              <Label className="text-[10px] uppercase tracking-wider text-muted-foreground">Discount</Label>
               <div className="flex items-center gap-2">
                 <select
                   value={discountMode}
@@ -808,9 +783,7 @@ function CalculatorView({
                     {marginKind === "amount" && (
                       <select
                         value={marginCurrency}
-                        onChange={(e) =>
-                          setMarginCurrency(e.target.value as typeof marginCurrency)
-                        }
+                        onChange={(e) => setMarginCurrency(e.target.value as typeof marginCurrency)}
                         className={selectCls}
                       >
                         <option value="USD">$</option>
@@ -829,11 +802,25 @@ function CalculatorView({
               </div>
             </div>
 
-            {/* Ads Calculation */}
+            {/* Minimum profit */}
             <div className="flex flex-col gap-1">
               <Label className="text-[10px] uppercase tracking-wider text-muted-foreground">
-                Ads Calculation
+                Minimum ₹{MIN_PROFIT_INR.toLocaleString("en-IN")} Profit
               </Label>
+              <Button
+                type="button"
+                variant={minProfitOn ? "default" : "outline"}
+                className="h-9"
+                aria-pressed={minProfitOn}
+                onClick={() => setMinProfitOn(!minProfitOn)}
+              >
+                {minProfitOn ? "ON" : "OFF"}
+              </Button>
+            </div>
+
+            {/* Ads Calculation */}
+            <div className="flex flex-col gap-1">
+              <Label className="text-[10px] uppercase tracking-wider text-muted-foreground">Ads Calculation</Label>
               <div className="flex items-center gap-2">
                 <select
                   value={adsMode}
@@ -856,6 +843,22 @@ function CalculatorView({
               </div>
             </div>
 
+            {/* Shipping Charges */}
+            <div className="flex flex-col gap-1">
+              <Label className="text-[10px] uppercase tracking-wider text-muted-foreground">Shipping Charges</Label>
+              <select
+                value={shippingType}
+                onChange={(e) => setShippingType(e.target.value as ShippingType)}
+                className={selectCls}
+              >
+                {Object.entries(SHIPPING_OPTIONS).map(([key, o]) => (
+                  <option key={key} value={key}>
+                    {o.label} – ₹{o.inr.toLocaleString("en-IN")}
+                  </option>
+                ))}
+              </select>
+            </div>
+
             <Button
               variant="outline"
               className="h-9 hidden md:inline-flex"
@@ -870,9 +873,8 @@ function CalculatorView({
           </div>
 
           <p className="text-xs text-muted-foreground">
-            Write anything — a name plus a number per line. Use ₹ or $ to force a currency,
-            otherwise the selected one is used (₹{settings.usdInrRate}/$1). A full jewelry
-            quotation table can be pasted here too.
+            Write anything — a name plus a number per line. Use ₹ or $ to force a currency, otherwise the selected one
+            is used (₹{settings.usdInrRate}/$1). A full jewelry quotation table can be pasted here too.
           </p>
         </CardContent>
       </Card>
@@ -898,12 +900,7 @@ function CalculatorView({
                       spellCheck={false}
                       className="h-10 font-mono"
                     />
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={generateSkus}
-                      className="h-10 shrink-0"
-                    >
+                    <Button type="button" variant="outline" onClick={generateSkus} className="h-10 shrink-0">
                       <RefreshCw className="h-4 w-4 mr-2" /> Generate SKUs
                     </Button>
                   </div>
@@ -913,8 +910,8 @@ function CalculatorView({
                 </Button>
               </div>
               <p className="mt-3 text-xs text-muted-foreground">
-                SKUs update instantly as Base SKU + product name. Manually edited row SKUs are
-                kept until Generate SKUs is clicked.
+                SKUs update instantly as Base SKU + product name. Manually edited row SKUs are kept until Generate SKUs
+                is clicked.
               </p>
             </CardContent>
           </Card>
@@ -922,13 +919,7 @@ function CalculatorView({
           {/* Mobile results */}
           <div className="space-y-3 md:hidden">
             {rows.map((r) => (
-              <MobileResult
-                key={r.id}
-                row={r}
-                settings={settings}
-                update={update}
-                onSave={saveRow}
-              />
+              <MobileResult key={r.id} row={r} settings={settings} update={update} onSave={saveRow} />
             ))}
           </div>
 
@@ -943,9 +934,9 @@ function CalculatorView({
                       <TableHead className="min-w-[120px]">Product</TableHead>
                       <TableHead className="w-[200px]">SKU</TableHead>
                       <TableHead className="w-[95px] text-right">Cost</TableHead>
-                      <TableHead className="w-[100px] text-right">Selling</TableHead>
-                      <TableHead className="w-[80px]">Discount</TableHead>
                       <TableHead className="w-[95px] text-right">Original</TableHead>
+                      <TableHead className="w-[80px]">Discount</TableHead>
+                      <TableHead className="w-[100px] text-right">Selling</TableHead>
                       <TableHead className="w-[95px] text-right">Net Profit</TableHead>
                       <TableHead className="w-[52px] text-right">Margin</TableHead>
                       <TableHead className="w-[56px] text-right">Save</TableHead>
@@ -953,13 +944,7 @@ function CalculatorView({
                   </TableHeader>
                   <TableBody>
                     {rows.map((r) => (
-                      <RowItem
-                        key={r.id}
-                        row={r}
-                        settings={settings}
-                        update={update}
-                        onSave={saveRow}
-                      />
+                      <RowItem key={r.id} row={r} settings={settings} update={update} onSave={saveRow} />
                     ))}
                   </TableBody>
                 </Table>
@@ -990,21 +975,9 @@ function CalculatorView({
   );
 }
 
-type SaveFn = (
-  row: CalcRow,
-  selling: number,
-  original: number,
-  netProfit: number,
-  margin: number
-) => void;
+type SaveFn = (row: CalcRow, selling: number, original: number, netProfit: number, margin: number) => void;
 
-function DiscountSelect({
-  row,
-  update,
-}: {
-  row: CalcRow;
-  update: (id: string, patch: Partial<CalcRow>) => void;
-}) {
+function DiscountSelect({ row, update }: { row: CalcRow; update: (id: string, patch: Partial<CalcRow>) => void }) {
   const preset = DISCOUNTS.includes(row.discountPct);
   return (
     <div className="flex items-center gap-1">
@@ -1050,9 +1023,7 @@ function RowControls({
   return (
     <div className="grid sm:grid-cols-3 gap-4">
       <div>
-        <Label className="text-[10px] uppercase tracking-wider text-muted-foreground">
-          Cost ($)
-        </Label>
+        <Label className="text-[10px] uppercase tracking-wider text-muted-foreground">Cost ($)</Label>
         <Input
           type="number"
           step="0.01"
@@ -1062,9 +1033,7 @@ function RowControls({
         />
       </div>
       <div>
-        <Label className="text-[10px] uppercase tracking-wider text-muted-foreground">
-          Selling Price
-        </Label>
+        <Label className="text-[10px] uppercase tracking-wider text-muted-foreground">Selling Price</Label>
         <div className="mt-1 flex gap-2">
           <Button
             type="button"
@@ -1083,7 +1052,7 @@ function RowControls({
             onClick={() =>
               update(row.id, {
                 priceMode: "manual",
-                manualPrice: row.manualPrice || auto,
+                manualPrice: row.manualPrice || roundPrice(auto) || 0,
               })
             }
           >
@@ -1101,9 +1070,7 @@ function RowControls({
         </div>
       </div>
       <div>
-        <Label className="text-[10px] uppercase tracking-wider text-muted-foreground">
-          Ads
-        </Label>
+        <Label className="text-[10px] uppercase tracking-wider text-muted-foreground">Ads</Label>
         <div className="mt-1 flex flex-wrap items-center gap-2">
           <Button
             type="button"
@@ -1152,9 +1119,7 @@ function RowControls({
         </div>
       </div>
       <div className="sm:col-span-3">
-        <Label className="text-[10px] uppercase tracking-wider text-muted-foreground">
-          SKU (optional)
-        </Label>
+        <Label className="text-[10px] uppercase tracking-wider text-muted-foreground">SKU (optional)</Label>
         <Input
           value={row.sku}
           onChange={(e) => update(row.id, { sku: e.target.value })}
@@ -1177,7 +1142,7 @@ function MobileResult({
   update: (id: string, patch: Partial<CalcRow>) => void;
   onSave: SaveFn;
 }) {
-  const { base, marginAmount, auto, selling, bd, original, minApplied } = useRowCalc(row, settings);
+  const { auto, selling, bd, original } = useRowCalc(row, settings);
 
   return (
     <Card className="shadow-soft border-border/60">
@@ -1189,11 +1154,7 @@ function MobileResult({
             className="p-1 rounded hover:bg-muted shrink-0"
             aria-label="Details"
           >
-            {row.expanded ? (
-              <ChevronDown className="h-5 w-5" />
-            ) : (
-              <ChevronRight className="h-5 w-5" />
-            )}
+            {row.expanded ? <ChevronDown className="h-5 w-5" /> : <ChevronRight className="h-5 w-5" />}
           </button>
         </div>
         <div className="grid grid-cols-2 gap-3 text-sm">
@@ -1210,15 +1171,13 @@ function MobileResult({
             <Dual value={original} className="text-muted-foreground text-sm" />
           </div>
           <div>
-            <p className="text-[10px] uppercase tracking-wider text-muted-foreground">
-              Net Profit
-            </p>
+            <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Net Profit</p>
             <Dual value={bd.netProfit} className="font-semibold text-success" />
           </div>
         </div>
         <div className="flex items-center justify-between gap-3">
           <DiscountSelect row={row} update={update} />
-          <Badge variant="secondary">{bd.netProfitPct.toFixed(1)}% margin</Badge>
+          <Badge variant="secondary">{fmtPct(bd.netProfitPct)} margin</Badge>
         </div>
         <Input
           value={row.sku}
@@ -1229,29 +1188,10 @@ function MobileResult({
         {row.expanded && (
           <div className="space-y-4 rounded-xl bg-secondary/30 p-4">
             <RowControls row={row} auto={auto} update={update} />
-            <PriceBuildup
-              minApplied={minApplied}
-              minNetProfit={settings.minNetProfit}
-              row={row}
-              base={base}
-              marginAmount={marginAmount}
-              selling={selling}
-              original={original}
-              bd={bd}
-            />
-            <BreakdownGrid
-              bd={bd}
-              compareAt={original}
-              discountPct={row.discountPct}
-              settings={settings}
-              adsLabel={row.adsOn ? `${row.adsPct}%` : "No ads"}
-            />
+            <ProductSummary row={row} bd={bd} original={original} />
           </div>
         )}
-        <Button
-          className="w-full h-11"
-          onClick={() => onSave(row, selling, original, bd.netProfit, bd.netProfitPct)}
-        >
+        <Button className="w-full h-11" onClick={() => onSave(row, selling, original, bd.netProfit, bd.netProfitPct)}>
           <Save className="h-4 w-4 mr-2" /> Save SKU
         </Button>
       </CardContent>
@@ -1270,7 +1210,7 @@ function RowItem({
   update: (id: string, patch: Partial<CalcRow>) => void;
   onSave: SaveFn;
 }) {
-  const { base, marginAmount, auto, selling, bd, original, minApplied } = useRowCalc(row, settings);
+  const { auto, selling, bd, original } = useRowCalc(row, settings);
 
   return (
     <>
@@ -1281,18 +1221,12 @@ function RowItem({
             className="p-1 hover:bg-muted rounded"
             aria-label="Expand"
           >
-            {row.expanded ? (
-              <ChevronDown className="h-4 w-4" />
-            ) : (
-              <ChevronRight className="h-4 w-4" />
-            )}
+            {row.expanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
           </button>
         </TableCell>
         <TableCell className="font-medium">
           <div className="break-words">{row.name}</div>
-          {row.costNote && (
-            <div className="text-[11px] text-muted-foreground">{row.costNote}</div>
-          )}
+          {row.costNote && <div className="text-[11px] text-muted-foreground">{row.costNote}</div>}
         </TableCell>
         <TableCell className="align-middle">
           <Input
@@ -1306,33 +1240,20 @@ function RowItem({
           <Dual value={row.cost} className="ml-auto" />
         </TableCell>
         <TableCell className="text-right">
-          <Dual
-            value={selling}
-            className="ml-auto font-semibold text-success"
-            inrClass="text-success/70"
-          />
+          <Dual value={original} className="ml-auto text-xs text-muted-foreground" />
         </TableCell>
         <TableCell>
           <DiscountSelect row={row} update={update} />
         </TableCell>
         <TableCell className="text-right">
-          <Dual value={original} className="ml-auto text-xs text-muted-foreground" />
+          <Dual value={selling} className="ml-auto font-semibold text-success" inrClass="text-success/70" />
         </TableCell>
         <TableCell className="text-right">
-          <Dual
-            value={bd.netProfit}
-            className="ml-auto font-semibold text-success"
-            inrClass="text-success/70"
-          />
+          <Dual value={bd.netProfit} className="ml-auto font-semibold text-success" inrClass="text-success/70" />
         </TableCell>
-        <TableCell className="text-right tabular-nums align-middle">
-          {bd.netProfitPct.toFixed(1)}%
-        </TableCell>
+        <TableCell className="text-right tabular-nums align-middle">{fmtPct(bd.netProfitPct)}</TableCell>
         <TableCell className="text-right align-middle">
-          <Button
-            size="sm"
-            onClick={() => onSave(row, selling, original, bd.netProfit, bd.netProfitPct)}
-          >
+          <Button size="sm" onClick={() => onSave(row, selling, original, bd.netProfit, bd.netProfitPct)}>
             <Save className="h-3.5 w-3.5" />
           </Button>
         </TableCell>
@@ -1341,23 +1262,7 @@ function RowItem({
         <TableRow>
           <TableCell colSpan={10} className="bg-secondary/30 p-6 space-y-6">
             <RowControls row={row} auto={auto} update={update} />
-            <PriceBuildup
-              minApplied={minApplied}
-              minNetProfit={settings.minNetProfit}
-              row={row}
-              base={base}
-              marginAmount={marginAmount}
-              selling={selling}
-              original={original}
-              bd={bd}
-            />
-            <BreakdownGrid
-              bd={bd}
-              compareAt={original}
-              discountPct={row.discountPct}
-              settings={settings}
-              adsLabel={row.adsOn ? `${row.adsPct}%` : "No ads"}
-            />
+            <ProductSummary row={row} bd={bd} original={original} />
           </TableCell>
         </TableRow>
       )}
@@ -1365,280 +1270,46 @@ function RowItem({
   );
 }
 
-function PriceBuildup({
+function ProductSummary({
   row,
-  base,
-  marginAmount,
-  selling,
-  original,
   bd,
-  minApplied,
-  minNetProfit,
+  original,
 }: {
   row: CalcRow;
-  base: number;
-  marginAmount: number;
-  selling: number;
+  bd: ReturnType<typeof computeBreakdown>;
   original: number;
-  bd: ReturnType<typeof computeBreakdown>;
-  minApplied?: boolean;
-  minNetProfit?: number;
 }) {
+  const shipping = SHIPPING_OPTIONS[row.shippingType];
   const lines: [string, string][] = [
-    ["Cost", fmtDual(row.cost)],
-    [
-      `Base Required Selling Price (${
-        row.marginType === "pct" && row.marginPct
-          ? "saved target"
-          : "target"
-      })`,
-      fmtDual(base),
-    ],
-    [
-      row.marginType === "pct" && row.marginPct
-        ? `Adjustment for ${row.marginPct}% Target Net Profit Margin`
-        : "Added Margin",
-      marginAmount !== 0 ? `${marginAmount > 0 ? "+ " : "- "}${fmtDual(Math.abs(marginAmount))}` : "—",
-    ],
-    [
-      "Selling Price After Margin",
-      fmtDual(row.priceMode === "auto" ? base + marginAmount : selling),
-    ],
-    ["Discount", row.discountPct > 0 ? `${row.discountPct}%` : "No discount"],
-    ["Original Etsy / List Price", fmtDual(original)],
-    ["Final Customer Selling Price", fmtDual(selling)],
-    ["Net Profit", fmtDual(bd.netProfit)],
-    ["Net Profit Margin", `${bd.netProfitPct.toFixed(2)}%`],
-  ];
-  return (
-    <div>
-      <h4 className="text-xs uppercase tracking-wider text-muted-foreground mb-3 font-sans">
-        Price Build-up
-      </h4>
-      {minApplied && (
-        <div className="mb-2 inline-flex items-center rounded-full bg-primary/10 text-primary px-3 py-1 text-[11px] font-medium">
-          Minimum Profit Rule Applied — {fmtUsdOnly(minNetProfit ?? 0)}
-        </div>
-      )}
-      <dl className="rounded-xl bg-card border border-border p-4 space-y-1 text-sm">
-        {lines.map(([k, v], i) => (
-          <div
-            key={k}
-            className={`flex justify-between gap-4 py-1 ${
-              i >= lines.length - 2 ? "font-semibold text-primary" : ""
-            }`}
-          >
-            <dt className="text-muted-foreground">{k}</dt>
-            <dd className="tabular-nums whitespace-nowrap">{v}</dd>
-          </div>
-        ))}
-      </dl>
-    </div>
-  );
-}
-
-function CostProfitSummary({ bd }: { bd: ReturnType<typeof computeBreakdown> }) {
-  const S = bd.sellingPrice;
-  const cost = bd.productCost;
-  const net = bd.netProfit;
-  const expense = bd.otherExpense;
-  const tax = bd.incomeTax;
-  // everything except product cost, expense, income tax and net profit
-  const other = S - cost - expense - tax - net;
-  const pct = (n: number) => (S > 0 ? `${((n / S) * 100).toFixed(2)}%` : "—");
-
-  const rows: { label: string; value: number; p: string; cls: string }[] = [
-    { label: "Selling Price", value: S, p: "100%", cls: "font-semibold text-foreground" },
-    { label: "Product Cost", value: cost, p: pct(cost), cls: "text-foreground" },
-    { label: "Etsy & Other Charges", value: other, p: pct(other), cls: "text-destructive" },
-    { label: "Expense", value: expense, p: pct(expense), cls: "text-destructive" },
-    { label: "Income Tax", value: tax, p: pct(tax), cls: "text-muted-foreground" },
-    { label: "Final Net Profit", value: net, p: pct(net), cls: "font-semibold text-success" },
-  ];
-
-
-  return (
-    <div>
-      <h4 className="text-xs uppercase tracking-wider text-muted-foreground mb-3 font-sans">
-        Cost &amp; Profit Summary
-      </h4>
-      <div className="rounded-xl bg-card border border-border p-5">
-        <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] gap-x-4 text-[10px] uppercase tracking-wider text-muted-foreground pb-2">
-          <span>Category</span>
-          <span className="text-right">Amount</span>
-          <span className="text-right">% of Price</span>
-        </div>
-        {rows.map((r) => (
-          <div
-            key={r.label}
-            className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-4 border-t border-border py-2.5 text-sm"
-          >
-            <span className={r.cls}>{r.label}</span>
-            <span className={`text-right tabular-nums whitespace-nowrap ${r.cls}`}>
-              {fmtDual(r.value)}
-            </span>
-            <span className={`text-right tabular-nums ${r.cls}`}>{r.p}</span>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function BreakdownGrid({
-
-  bd,
-  compareAt,
-  discountPct,
-  settings,
-  adsLabel,
-}: {
-  bd: ReturnType<typeof computeBreakdown>;
-  compareAt: number;
-  discountPct: number;
-  settings: PricingSettings;
-  adsLabel?: string;
-}) {
-  const rows: ([string, string] | [string, string, "total"])[] = [
-    ["Customer Product Price", fmtDual(bd.sellingPrice)],
-    ["Etsy Transaction Fee", `− ${fmtDual(bd.transactionFee)}`],
-    [
-      `Payment Processing Fee (incl. ${fmtUsdOnly(bd.processingFeeFixed)} fixed)`,
-      `− ${fmtDual(bd.processingFee)}`,
-    ],
-    ["Regulatory Operating Fee", `− ${fmtDual(bd.regulatoryFee)}`],
-    ...(settings.sellerFeeGst > 0
-      ? ([["GST on Seller Fees", `− ${fmtDual(bd.sellerFeeGst)}`]] as [string, string][])
+    ["Original Etsy Listing Price", fmtDual(original)],
+    ["Discount", `${row.discountPct}% (${fmtDual(Math.max(0, original - bd.sellingPrice))})`],
+    ["Final Selling Price", fmtDual(bd.sellingPrice)],
+    [`Etsy Fee (${ETSY_FEE_PCT}%)`, fmtDual(bd.etsyFee)],
+    ...(row.adsOn && row.adsPct > 0
+      ? ([[`Ads Cost (${row.adsPct}%)`, fmtDual(bd.adsSpend)]] as [string, string][])
       : []),
-    ...(settings.offsiteAdsOn
-      ? ([
-          [`Offsite Ads Fee (${settings.offsiteAdsPct}%)`, `− ${fmtDual(bd.offsiteAds)}`],
-        ] as [string, string][])
-      : []),
-    ["Revenue After Etsy Fees", fmtDual(bd.revenueAfterEtsyFees), "total"],
-    ["TDS Withheld", `− ${fmtDual(bd.tds)}`],
-    ["TCS Withheld", `− ${fmtDual(bd.tcs)}`],
-    ["Expected Etsy Cash Payout", fmtDual(bd.cashPayout), "total"],
-    [`Payoneer Fee (${settings.payoneerFee}%)`, `− ${fmtDual(bd.payoneerFee)}`],
-    ["Expected Bank Receipt", fmtDual(bd.bankReceipt), "total"],
-    [`Etsy Ads Cost (${adsLabel ?? `${settings.adsSpend}%`})`, `− ${fmtDual(bd.adsSpend)}`],
-    ["Shipping", `− ${fmtDual(bd.shipping)}`],
-    ["Product Cost", `− ${fmtDual(bd.productCost)}`],
-    ...(settings.tdsTcsFinalCost
-      ? ([["TDS + TCS (final cost)", `− ${fmtDual(bd.withheldTotal)}`]] as [string, string][])
-      : []),
-    ["Profit Before Income Tax", fmtDual(bd.profitBeforeTax)],
-    ...(settings.otherExpense > 0
-      ? ([
-          [
-            `Other Business Expense (${settings.otherExpense}%)`,
-            `− ${fmtDual(bd.otherExpense)}`,
-          ],
-          ["Adjusted Profit Before Income Tax", fmtDual(bd.adjustedProfitBeforeTax)],
-        ] as [string, string][])
-      : []),
-    [`Income Tax (${settings.incomeTax}%)`, `− ${fmtDual(bd.incomeTax)}`],
-    ["Final Net Profit", fmtDual(bd.netProfit), "total"],
+    [`Shipping Charges (${shipping.label} ₹${shipping.inr.toLocaleString("en-IN")})`, fmtDual(bd.shipping)],
+    ["Product Cost", fmtDual(bd.productCost)],
+    ["Final Net Profit", fmtDual(bd.netProfit)],
+    ["Net Profit Margin", fmtPct(bd.netProfitPct, 2)],
   ];
 
   return (
-    <div className="grid md:grid-cols-2 gap-6">
-      <div>
-        <h4 className="text-xs uppercase tracking-wider text-muted-foreground mb-3 font-sans">
-          Money Flow Breakdown
-        </h4>
-        <dl className="space-y-1 text-sm">
-          {rows.map(([k, v, kind]) => (
-            <div
-              key={k}
-              className={`flex justify-between gap-4 py-1.5 ${
-                kind === "total"
-                  ? "border-t border-primary/30 pt-2 mt-1 font-semibold text-primary"
-                  : ""
-              }`}
-            >
-              <dt className="text-muted-foreground">{k}</dt>
-              <dd className="tabular-nums font-medium text-foreground whitespace-nowrap">{v}</dd>
-            </div>
-          ))}
-          <div className="flex justify-between pt-2 text-xs text-muted-foreground">
-            <dt>Net Profit Margin</dt>
-            <dd className="tabular-nums">{bd.netProfitPct.toFixed(2)}%</dd>
-          </div>
-        </dl>
-      </div>
-      <div className="space-y-4">
-        <CostProfitSummary bd={bd} />
-        <div>
-
-          <h4 className="text-xs uppercase tracking-wider text-muted-foreground mb-3 font-sans">
-            Discount Calculator
-          </h4>
-          <div className="rounded-xl bg-card border border-border p-5 space-y-3">
-            <div className="flex justify-between gap-4">
-              <span className="text-muted-foreground text-sm">Original Etsy Price</span>
-              <span className="tabular-nums font-semibold">{fmtDual(compareAt)}</span>
-            </div>
-            <div className="flex justify-between items-center gap-4">
-              <span className="text-muted-foreground text-sm">
-                <Badge variant="secondary">{discountPct}%</Badge> Discount
-              </span>
-              <span className="tabular-nums text-destructive">
-                −{fmtDual(Math.max(0, compareAt - bd.sellingPrice))}
-              </span>
-            </div>
-
-            <div className="flex justify-between gap-4 border-t pt-3">
-              <span className="text-muted-foreground text-sm">Customer Product Price</span>
-              <span className="tabular-nums font-semibold text-primary">
-                {fmtDual(bd.sellingPrice)}
-              </span>
-            </div>
-          </div>
+    <dl className="rounded-xl bg-card border border-border p-4 space-y-1 text-sm">
+      {lines.map(([k, v], i) => (
+        <div
+          key={k}
+          className={`flex flex-wrap justify-between gap-x-4 py-1 ${
+            i >= lines.length - 2 ? "font-semibold text-primary" : ""
+          }`}
+        >
+          <dt className="text-muted-foreground">{k}</dt>
+          <dd className="tabular-nums whitespace-nowrap">{v}</dd>
         </div>
-
-        {!settings.tdsTcsFinalCost && (
-          <div className="rounded-xl bg-secondary/50 border border-border p-5 text-sm space-y-2">
-            <p className="text-xs uppercase tracking-wider text-muted-foreground">
-              TDS / TCS Tax Credit (Withholding)
-            </p>
-            <div className="flex justify-between gap-4">
-              <span className="text-muted-foreground">TDS + TCS withheld</span>
-              <span className="tabular-nums font-semibold">{fmtDual(bd.withheldTotal)}</span>
-            </div>
-            <p className="text-xs text-muted-foreground">
-              Reduces cash payout only — claimable as tax credit, so it does not reduce economic
-              net profit.
-            </p>
-          </div>
-        )}
-
-        {settings.buyerTaxOn && (
-          <div className="rounded-xl bg-card border border-border p-5 text-sm space-y-2">
-            <p className="text-xs uppercase tracking-wider text-muted-foreground">
-              Buyer Tax Simulator
-            </p>
-            <div className="flex justify-between gap-4">
-              <span className="text-muted-foreground">Actual Product Selling Price</span>
-              <span className="tabular-nums">{fmtDual(bd.sellingPrice)}</span>
-            </div>
-            <div className="flex justify-between gap-4">
-              <span className="text-muted-foreground">
-                Buyer Tax ({settings.buyerTaxPct}%) — collected & remitted by Etsy
-              </span>
-              <span className="tabular-nums">{fmtDual(bd.buyerTax)}</span>
-            </div>
-            <div className="flex justify-between gap-4 border-t pt-2 font-semibold">
-              <span>Buyer Pays</span>
-              <span className="tabular-nums">{fmtDual(bd.buyerPays)}</span>
-            </div>
-          </div>
-        )}
-      </div>
-    </div>
+      ))}
+    </dl>
   );
 }
-
 
 /* ---------------- Settings ---------------- */
 
@@ -1699,9 +1370,7 @@ function NumField({
           onChange={(e) => onChange(parseFloat(e.target.value) || 0)}
           className="h-11 pr-12"
         />
-        <span className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground text-sm">
-          {suffix}
-        </span>
+        <span className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground text-sm">{suffix}</span>
       </div>
     </div>
   );
@@ -1743,13 +1412,7 @@ function Toggle({
   );
 }
 
-function SettingsView({
-  settings,
-  onChange,
-}: {
-  settings: PricingSettings;
-  onChange: (s: PricingSettings) => void;
-}) {
+function SettingsView({ settings, onChange }: { settings: PricingSettings; onChange: (s: PricingSettings) => void }) {
   const [draft, setDraft] = useState<PricingSettings>(settings);
   useEffect(() => setDraft(settings), [settings]);
   const set = (patch: Partial<PricingSettings>) => setDraft({ ...draft, ...patch });
@@ -1759,8 +1422,7 @@ function SettingsView({
       <CardHeader>
         <CardTitle className="font-display text-xl">Pricing Logic</CardTitle>
         <p className="text-sm text-muted-foreground">
-          Every value drives the selling-price solver. Saved on this device and applied to all
-          calculations.
+          Every value drives the selling-price solver. Saved on this device and applied to all calculations.
         </p>
       </CardHeader>
       <CardContent className="space-y-8">
@@ -1778,15 +1440,13 @@ function SettingsView({
             ))}
           </div>
           <p className="text-xs text-muted-foreground">
-            Fixed processing fee is converted using the USD/INR rate above — never hardcoded.
-            Keep GST on seller fees at 0% unless Etsy actually charges it on your statements.
+            Fixed processing fee is converted using the USD/INR rate above — never hardcoded. Keep GST on seller fees at
+            0% unless Etsy actually charges it on your statements.
           </p>
         </section>
 
         <section className="space-y-4">
-          <h3 className="text-xs uppercase tracking-wider text-muted-foreground">
-            Tax Withholding
-          </h3>
+          <h3 className="text-xs uppercase tracking-wider text-muted-foreground">Tax Withholding</h3>
           <div className="grid sm:grid-cols-2 gap-4">
             {TAX_FIELDS.map((f) => (
               <NumField
@@ -1807,9 +1467,7 @@ function SettingsView({
         </section>
 
         <section className="space-y-4">
-          <h3 className="text-xs uppercase tracking-wider text-muted-foreground">
-            Ads, Shipping & Target
-          </h3>
+          <h3 className="text-xs uppercase tracking-wider text-muted-foreground">Ads, Shipping & Target</h3>
           <div className="grid sm:grid-cols-2 gap-4">
             {COST_FIELDS.map((f) => (
               <NumField
@@ -1830,9 +1488,7 @@ function SettingsView({
           {draft.offsiteAdsOn && (
             <div className="grid sm:grid-cols-2 gap-4">
               <div>
-                <Label className="text-xs uppercase tracking-wider text-muted-foreground">
-                  Offsite Ads Fee
-                </Label>
+                <Label className="text-xs uppercase tracking-wider text-muted-foreground">Offsite Ads Fee</Label>
                 <div className="mt-1.5 flex gap-2">
                   {[12, 15].map((p) => (
                     <Button
@@ -1859,9 +1515,7 @@ function SettingsView({
         </section>
 
         <section className="space-y-4">
-          <h3 className="text-xs uppercase tracking-wider text-muted-foreground">
-            Buyer Tax Simulator
-          </h3>
+          <h3 className="text-xs uppercase tracking-wider text-muted-foreground">Buyer Tax Simulator</h3>
           <Toggle
             label="Simulate buyer sales tax"
             hint="Display only — buyer tax is collected and remitted by Etsy and is never seller revenue."
@@ -1936,10 +1590,7 @@ function groupSaved(saved: SavedPrice[]): SavedGroup[] {
   const groups: SavedGroup[] = [];
   for (const [base, rows] of map) {
     rows.sort((a, b) => a.productName.localeCompare(b.productName));
-    const latest = rows.reduce(
-      (m, r) => (r.date > m ? r.date : m),
-      rows[0]?.date ?? ""
-    );
+    const latest = rows.reduce((m, r) => (r.date > m ? r.date : m), rows[0]?.date ?? "");
     groups.push({ base, rows, latest });
   }
   // newest group first
@@ -1973,11 +1624,7 @@ function SavedView({
     return groups.filter(
       (g) =>
         g.base.toLowerCase().includes(needle) ||
-        g.rows.some(
-          (r) =>
-            r.sku.toLowerCase().includes(needle) ||
-            r.productName.toLowerCase().includes(needle)
-        )
+        g.rows.some((r) => r.sku.toLowerCase().includes(needle) || r.productName.toLowerCase().includes(needle)),
     );
   }, [groups, q]);
 
@@ -2020,7 +1667,7 @@ function SavedView({
           r.discountPct,
           r.netProfit.toFixed(2),
           marginOf(r).toFixed(2),
-        ].join(delimiter)
+        ].join(delimiter),
       );
     }
     const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8" });
@@ -2046,18 +1693,10 @@ function SavedView({
             className="max-w-xs h-10"
           />
           <div className="ml-auto flex flex-wrap gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => exportRows(saved, ",", "lepdo-prices.csv")}
-            >
+            <Button variant="outline" size="sm" onClick={() => exportRows(saved, ",", "lepdo-prices.csv")}>
               <Download className="h-4 w-4 mr-2" /> Export CSV
             </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => exportRows(saved, "\t", "lepdo-prices.xls")}
-            >
+            <Button variant="outline" size="sm" onClick={() => exportRows(saved, "\t", "lepdo-prices.xls")}>
               <Download className="h-4 w-4 mr-2" /> Export Excel
             </Button>
           </div>
@@ -2093,20 +1732,10 @@ function SavedView({
               Page {page} of {pageCount} · {filtered.length} groups · {saved.length} items
             </p>
             <div className="flex gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={page === 1}
-                onClick={() => setPage((p) => p - 1)}
-              >
+              <Button variant="outline" size="sm" disabled={page === 1} onClick={() => setPage((p) => p - 1)}>
                 Previous
               </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={page === pageCount}
-                onClick={() => setPage((p) => p + 1)}
-              >
+              <Button variant="outline" size="sm" disabled={page === pageCount} onClick={() => setPage((p) => p + 1)}>
                 Next
               </Button>
             </div>
@@ -2115,6 +1744,12 @@ function SavedView({
       )}
     </div>
   );
+}
+
+/** Saved SKUs don't store a shipping type, so recalculation uses Single. */
+function savedRecalcSettings(s: PricingSettings): PricingSettings {
+  const rate = s.usdInrRate > 0 ? s.usdInrRate : 1;
+  return { ...s, shipping: SHIPPING_OPTIONS.single.inr / rate };
 }
 
 function SavedGroupCard({
@@ -2162,10 +1797,11 @@ function SavedGroupCard({
 
   function recalcGroup() {
     let ok = 0;
+    const recalcSettings = savedRecalcSettings(settings);
     for (const r of rows) {
-      const price = roundPrice(calculateSellingPrice(r.cost, settings));
-      if (!Number.isFinite(price)) continue;
-      const bd = computeBreakdown(r.cost, price, settings);
+      const price = calculateSellingPrice(r.cost, recalcSettings);
+      if (!Number.isFinite(price + compareAtPrice(price, r.discountPct))) continue;
+      const bd = computeBreakdown(r.cost, price, recalcSettings);
       updateSaved(r.id, {
         sellingPrice: price,
         originalPrice: compareAtPrice(price, r.discountPct),
@@ -2180,10 +1816,17 @@ function SavedGroupCard({
   }
 
   async function deleteGroup() {
-    if (!confirm(`Delete group "${base}" with ${rows.length} variant${rows.length === 1 ? "" : "s"}? This cannot be undone.`))
+    if (
+      !confirm(
+        `Delete group "${base}" with ${rows.length} variant${rows.length === 1 ? "" : "s"}? This cannot be undone.`,
+      )
+    )
       return;
     try {
-      await deleteSavedGroup(base, rows.map((r) => r.id));
+      await deleteSavedGroup(
+        base,
+        rows.map((r) => r.id),
+      );
       refresh();
       toast.success(`Deleted group ${base}`);
     } catch {
@@ -2217,14 +1860,11 @@ function SavedGroupCard({
           <p className="font-mono font-semibold text-primary truncate">{base}</p>
           <p className="text-xs text-muted-foreground mt-0.5">
             Date: {new Date(group.latest).toLocaleDateString("en-GB")} · {rows.length} Variant
-            {rows.length === 1 ? "" : "s"} · Selling Range: {range(sellMin, sellMax)} · Profit
-            Range: {range(profMin, profMax)}
+            {rows.length === 1 ? "" : "s"} · Selling Range: {range(sellMin, sellMax)} · Profit Range:{" "}
+            {range(profMin, profMax)}
           </p>
         </div>
-        <div
-          className="ml-auto flex flex-wrap gap-1"
-          onClick={(e) => e.stopPropagation()}
-        >
+        <div className="ml-auto flex flex-wrap gap-1" onClick={(e) => e.stopPropagation()}>
           <IconBtn onClick={renameGroup} label="Rename Main SKU">
             <Pencil className="h-3.5 w-3.5" />
           </IconBtn>
@@ -2300,12 +1940,13 @@ function useVariantActions(row: SavedPrice, refresh: () => void, settings: Prici
     toast.success("Duplicated");
   }
   function recalculate() {
-    const price = roundPrice(calculateSellingPrice(row.cost, settings));
-    if (!Number.isFinite(price)) {
+    const recalcSettings = savedRecalcSettings(settings);
+    const price = calculateSellingPrice(row.cost, recalcSettings);
+    if (!Number.isFinite(price + compareAtPrice(price, row.discountPct))) {
       toast.error("Target unreachable with current pricing logic.");
       return;
     }
-    const bd = computeBreakdown(row.cost, price, settings);
+    const bd = computeBreakdown(row.cost, price, recalcSettings);
     updateSaved(row.id, {
       sellingPrice: price,
       originalPrice: compareAtPrice(price, row.discountPct),
@@ -2324,15 +1965,7 @@ function useVariantActions(row: SavedPrice, refresh: () => void, settings: Prici
   return { copy, duplicate, recalculate, remove };
 }
 
-function SavedRow({
-  row,
-  refresh,
-  settings,
-}: {
-  row: SavedPrice;
-  refresh: () => void;
-  settings: PricingSettings;
-}) {
+function SavedRow({ row, refresh, settings }: { row: SavedPrice; refresh: () => void; settings: PricingSettings }) {
   const [edit, setEdit] = useState(false);
   const [draft, setDraft] = useState(row);
   useEffect(() => setDraft(row), [row]);
@@ -2342,11 +1975,7 @@ function SavedRow({
     return (
       <TableRow className="bg-secondary/20">
         <TableCell>
-          <Input
-            value={draft.sku}
-            onChange={(e) => setDraft({ ...draft, sku: e.target.value })}
-            className="h-8"
-          />
+          <Input value={draft.sku} onChange={(e) => setDraft({ ...draft, sku: e.target.value })} className="h-8" />
         </TableCell>
         <TableCell>
           <Input
@@ -2420,23 +2049,17 @@ function SavedRow({
 
   return (
     <TableRow>
-      <TableCell className="font-mono font-medium text-xs whitespace-nowrap">
-        {row.sku || "—"}
-      </TableCell>
+      <TableCell className="font-mono font-medium text-xs whitespace-nowrap">{row.sku || "—"}</TableCell>
       <TableCell>{row.productName}</TableCell>
       <TableCell className="text-right tabular-nums">{fmtUsd(row.cost)}</TableCell>
-      <TableCell className="text-right tabular-nums font-semibold text-primary">
-        {fmtUsd(row.sellingPrice)}
-      </TableCell>
+      <TableCell className="text-right tabular-nums font-semibold text-primary">{fmtUsd(row.sellingPrice)}</TableCell>
       <TableCell className="text-right tabular-nums text-muted-foreground line-through">
         {fmtUsd(row.originalPrice)}
       </TableCell>
       <TableCell className="text-right">
         <Badge variant="secondary">{row.discountPct}%</Badge>
       </TableCell>
-      <TableCell className="text-right tabular-nums text-success font-semibold">
-        {fmtUsd(row.netProfit)}
-      </TableCell>
+      <TableCell className="text-right tabular-nums text-success font-semibold">{fmtUsd(row.netProfit)}</TableCell>
       <TableCell className="text-right tabular-nums">{marginOf(row).toFixed(1)}%</TableCell>
       <TableCell className="text-right whitespace-nowrap">
         <div className="inline-flex gap-1">
@@ -2465,26 +2088,14 @@ function SavedRow({
 }
 
 /** Mobile variant card — stacked layout shown inside an open accordion. */
-function VariantCard({
-  row,
-  refresh,
-  settings,
-}: {
-  row: SavedPrice;
-  refresh: () => void;
-  settings: PricingSettings;
-}) {
+function VariantCard({ row, refresh, settings }: { row: SavedPrice; refresh: () => void; settings: PricingSettings }) {
   const [edit, setEdit] = useState(false);
   const [draft, setDraft] = useState(row);
   useEffect(() => setDraft(row), [row]);
   const actions = useVariantActions(row, refresh, settings);
 
   if (edit) {
-    const field = (
-      label: string,
-      key: keyof SavedPrice,
-      numeric = false
-    ) => (
+    const field = (label: string, key: keyof SavedPrice, numeric = false) => (
       <label className="block">
         <span className="text-[10px] uppercase tracking-wide text-muted-foreground">{label}</span>
         <Input
@@ -2535,9 +2146,7 @@ function VariantCard({
     <div className="p-3 space-y-2">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <p className="font-mono text-xs font-semibold text-primary break-all">
-            {row.sku || "—"}
-          </p>
+          <p className="font-mono text-xs font-semibold text-primary break-all">{row.sku || "—"}</p>
           <p className="text-sm">{row.productName}</p>
         </div>
         <Badge variant="secondary">{row.discountPct}% off</Badge>
@@ -2546,17 +2155,11 @@ function VariantCard({
         <p className="text-muted-foreground">Cost</p>
         <p className="text-right tabular-nums">{fmtUsd(row.cost)}</p>
         <p className="text-muted-foreground">Selling</p>
-        <p className="text-right tabular-nums font-semibold text-primary">
-          {fmtUsd(row.sellingPrice)}
-        </p>
+        <p className="text-right tabular-nums font-semibold text-primary">{fmtUsd(row.sellingPrice)}</p>
         <p className="text-muted-foreground">Original</p>
-        <p className="text-right tabular-nums text-muted-foreground line-through">
-          {fmtUsd(row.originalPrice)}
-        </p>
+        <p className="text-right tabular-nums text-muted-foreground line-through">{fmtUsd(row.originalPrice)}</p>
         <p className="text-muted-foreground">Net Profit</p>
-        <p className="text-right tabular-nums text-success font-semibold">
-          {fmtUsd(row.netProfit)}
-        </p>
+        <p className="text-right tabular-nums text-success font-semibold">{fmtUsd(row.netProfit)}</p>
         <p className="text-muted-foreground">Margin</p>
         <p className="text-right tabular-nums">{marginOf(row).toFixed(1)}%</p>
       </div>

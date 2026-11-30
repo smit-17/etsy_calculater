@@ -46,49 +46,22 @@ export const DEFAULT_SETTINGS: PricingSettings = {
   buyerTaxPct: 0,
 };
 
+export const ETSY_FEE_PCT = 15; // fixed Etsy fee, % of selling price
+
+export const SHIPPING_OPTIONS = {
+  single: { label: "Single", inr: 3000 },
+  certified: { label: "Certified", inr: 6000 },
+};
+export type ShippingType = keyof typeof SHIPPING_OPTIONS;
+
 export interface Breakdown {
   sellingPrice: number;
-  transactionFee: number;
-  processingFee: number;
-  processingFeeFixed: number;
-  regulatoryFee: number;
-  sellerFeeGst: number;
-  offsiteAds: number;
-  tds: number;
-  tcs: number;
-  withheldTotal: number;
-  cashPayout: number; // after withholding
-  payoneerFee: number;
-  bankReceipt: number; // cash payout after Payoneer fee
-  revenueAfterEtsyFees: number; // economic, before withholding
+  etsyFee: number;
   adsSpend: number;
   shipping: number;
   productCost: number;
-  profitBeforeTax: number;
-  otherExpense: number;
-  adjustedProfitBeforeTax: number;
-  incomeTax: number;
   netProfit: number;
   netProfitPct: number;
-  buyerTax: number;
-  buyerPays: number;
-}
-
-interface Rates {
-  tf: number;
-  pf: number;
-  reg: number;
-  gst: number;
-  tds: number;
-  tcs: number;
-  payoneer: number;
-  ads: number;
-  offsite: number;
-  exp: number;
-  it: number;
-  target: number;
-  fixedUsd: number;
-  final: boolean;
 }
 
 /** Per-row overrides. adsPct is an absolute percentage (0 = no ads). */
@@ -96,143 +69,35 @@ export interface CalcOptions {
   adsPct?: number;
 }
 
-function rates(s: PricingSettings, o?: CalcOptions): Rates {
-  const adsPct = o?.adsPct === undefined ? s.adsSpend : o.adsPct;
-  return {
-    tf: s.transactionFee / 100,
-    pf: s.processingFee / 100,
-    reg: s.regulatoryFee / 100,
-    gst: s.sellerFeeGst / 100,
-    tds: s.tds / 100,
-    tcs: s.tcs / 100,
-    payoneer: (s.payoneerFee || 0) / 100,
-    ads: adsPct / 100,
-    offsite: s.offsiteAdsOn ? s.offsiteAdsPct / 100 : 0,
-    exp: (s.otherExpense || 0) / 100,
-    it: s.incomeTax / 100,
-    target: s.targetNetProfit / 100,
-    fixedUsd: s.usdInrRate > 0 ? s.processingFeeFixedInr / s.usdInrRate : 0,
-    final: s.tdsTcsFinalCost,
-  };
+function adsPercent(s: PricingSettings, o?: CalcOptions): number {
+  return Math.max(0, o?.adsPct ?? s.adsSpend);
 }
 
 /**
- * Solve for the minimum selling price S (price the customer actually pays,
- * excluding buyer-paid sales tax) so that net profit after income tax equals
- * target% of S. Every fee uses its own base; the fixed ₹ fee is converted
- * with the editable USD/INR rate and never hardcoded.
- *
- * ProfitBeforeTax = S*K − C
- *   K = 1 − (tf+pf+reg)(1+gst) − offsite − ads − (final ? tds+tcs : 0)
- *   C = fixedUsd*(1+gst) + shipping + cost
- * Net = ProfitBeforeTax*(1−it) = target*S
+ * Selling Price = (Product Cost + Shipping) / (1 - Etsy Fee % - Ads % - Target %)
+ * Returns NaN when the percentages add up to 100% or more.
+ * Amounts are unrounded USD, so the INR figures match an INR calculation.
  */
-export function calculateSellingPrice(
-  cost: number,
-  s: PricingSettings,
-  o?: CalcOptions
-): number {
-  const r = rates(s, o);
-  // A = share of S left after Etsy fees, B = fixed fee in USD
-  const A = 1 - (r.tf + r.pf + r.reg) * (1 + r.gst) - r.offsite;
-  const B = r.fixedUsd * (1 + r.gst);
-  // Payoneer fee applies to the Etsy cash payout (after TDS/TCS withholding)
-  const K =
-    A - r.ads - (r.final ? r.tds + r.tcs : 0) - r.payoneer * (A - r.tds - r.tcs);
-  const C = B * (1 - r.payoneer) + s.shipping + cost;
-  if (!(K > 0)) return NaN;
-
-  // Rule 1: net profit = target% of selling price
-  const keep = (1 - r.exp) * (1 - r.it);
-  const denom = K - r.target / keep;
-  const byMargin = denom > 0 ? C / denom : NaN;
-
-  // Rule 2: net profit >= minimum $ amount
-  const minNet = s.minNetProfit > 0 ? s.minNetProfit : 0;
-  const byMin = minNet > 0 ? (minNet / keep + C) / K : NaN;
-
-  const candidates = [byMargin, byMin].filter((n) => Number.isFinite(n) && n > 0);
-  if (!candidates.length) return NaN;
-  return Math.max(...candidates);
+export function calculateSellingPrice(cost: number, s: PricingSettings, o?: CalcOptions): number {
+  const remaining = 100 - ETSY_FEE_PCT - adsPercent(s, o) - Math.max(0, s.targetNetProfit);
+  if (!(remaining > 1e-9)) return NaN;
+  return ((cost + s.shipping) * 100) / remaining;
 }
 
-/** True when the $ minimum-profit rule drives the price instead of the % target. */
-export function isMinProfitDriven(
-  cost: number,
-  s: PricingSettings,
-  o?: CalcOptions
-): boolean {
-  const r = rates(s, o);
-  const A = 1 - (r.tf + r.pf + r.reg) * (1 + r.gst) - r.offsite;
-  const B = r.fixedUsd * (1 + r.gst);
-  const K =
-    A - r.ads - (r.final ? r.tds + r.tcs : 0) - r.payoneer * (A - r.tds - r.tcs);
-  const C = B * (1 - r.payoneer) + s.shipping + cost;
-  if (!(K > 0)) return false;
-  const keep = (1 - r.exp) * (1 - r.it);
-  const denom = K - r.target / keep;
-  const byMargin = denom > 0 ? C / denom : 0;
-  const minNet = s.minNetProfit > 0 ? s.minNetProfit : 0;
-  const byMin = minNet > 0 ? (minNet / (1 - r.it) + C) / K : 0;
-  return byMin > byMargin;
-}
-
-
-export function computeBreakdown(
-  cost: number,
-  sellingPrice: number,
-  s: PricingSettings,
-  o?: CalcOptions
-): Breakdown {
+/** Net Profit = Selling Price - Product Cost - Shipping - Etsy Fee - Ads Cost */
+export function computeBreakdown(cost: number, sellingPrice: number, s: PricingSettings, o?: CalcOptions): Breakdown {
   const S = sellingPrice;
-  const r = rates(s, o);
-
-  const TF = S * r.tf;
-  const PF = S * r.pf + r.fixedUsd;
-  const REG = S * r.reg;
-  const GST = (TF + PF + REG) * r.gst;
-  const OFF = S * r.offsite;
-  const TDS = S * r.tds;
-  const TCS = S * r.tcs;
-  const withheld = TDS + TCS;
-  const revenueAfterFees = S - TF - PF - REG - GST - OFF;
-  const cashPayout = revenueAfterFees - withheld;
-  const payoneer = cashPayout * r.payoneer;
-  const bankReceipt = cashPayout - payoneer;
-  const Ads = S * r.ads;
-  const profitBefore =
-    revenueAfterFees - Ads - s.shipping - cost - payoneer - (r.final ? withheld : 0);
-  const otherExpense = profitBefore > 0 ? profitBefore * r.exp : 0;
-  const adjustedProfit = profitBefore - otherExpense;
-  const tax = adjustedProfit > 0 ? adjustedProfit * r.it : 0;
-  const net = adjustedProfit - tax;
-  const buyerTax = s.buyerTaxOn ? S * (s.buyerTaxPct / 100) : 0;
+  const etsyFee = (S * ETSY_FEE_PCT) / 100;
+  const ads = (S * adsPercent(s, o)) / 100;
+  const net = S - cost - s.shipping - etsyFee - ads;
   return {
     sellingPrice: S,
-    transactionFee: TF,
-    processingFee: PF,
-    processingFeeFixed: r.fixedUsd,
-    regulatoryFee: REG,
-    sellerFeeGst: GST,
-    offsiteAds: OFF,
-    tds: TDS,
-    tcs: TCS,
-    withheldTotal: withheld,
-    cashPayout,
-    payoneerFee: payoneer,
-    bankReceipt,
-    revenueAfterEtsyFees: revenueAfterFees,
-    adsSpend: Ads,
+    etsyFee,
+    adsSpend: ads,
     shipping: s.shipping,
     productCost: cost,
-    profitBeforeTax: profitBefore,
-    otherExpense,
-    adjustedProfitBeforeTax: adjustedProfit,
-    incomeTax: tax,
     netProfit: net,
-    netProfitPct: S > 0 ? (net / S) * 100 : 0,
-    buyerTax,
-    buyerPays: S + buyerTax,
+    netProfitPct: S > 0 ? (net / S) * 100 : NaN,
   };
 }
 
@@ -253,7 +118,7 @@ export interface ParsedProduct {
  */
 export function parseProducts(
   text: string,
-  opts?: { usdInrRate?: number; defaultCurrency?: Currency }
+  opts?: { usdInrRate?: number; defaultCurrency?: Currency },
 ): ParsedProduct[] {
   const rate = opts?.usdInrRate && opts.usdInrRate > 0 ? opts.usdInrRate : 1;
   const def: Currency = opts?.defaultCurrency ?? "USD";
@@ -296,14 +161,15 @@ export function parseProducts(
   return out;
 }
 
-
 export function roundPrice(n: number): number {
-  return Math.ceil(n * 100) / 100; // round up so target margin is always met
+  return Math.ceil(n * 100) / 100;
 }
 
+/** Original Price = Selling Price / (1 - Discount %). NaN at 100% or more. */
 export function compareAtPrice(sellingPrice: number, discountPct: number): number {
-  if (!(discountPct > 0) || discountPct >= 100) return sellingPrice;
-  return roundPrice(sellingPrice / (1 - discountPct / 100));
+  if (!(discountPct > 0)) return sellingPrice;
+  if (discountPct >= 100) return NaN;
+  return sellingPrice / (1 - discountPct / 100);
 }
 
 /* ---------- Jewelry quotation parsing ---------- */
@@ -346,9 +212,7 @@ function rowNumbers(line: string): { value: number; rupee: boolean }[] {
  * Total (LGD) | Total (Moiss.)  -> the last two columns are the final costs.
  * Legacy format: Purity | Grams | Metal | LGD | Natural | Moiss.
  */
-function pickTotals(
-  tokens: { value: number; rupee: boolean }[]
-): { lgd: number; moiss: number } | null {
+function pickTotals(tokens: { value: number; rupee: boolean }[]): { lgd: number; moiss: number } | null {
   const nums = tokens.map((t) => t.value);
   const rupeeCount = tokens.filter((t) => t.rupee).length;
   const n = nums.length;
@@ -362,7 +226,6 @@ function pickTotals(
   return { lgd: nums[n - 2], moiss: nums[n - 1] };
 }
 
-
 /**
  * Extract the 10 supported metal × stone combinations from a pasted quotation
  * summary. Values are always read as INR (quotation tables are ₹) and converted
@@ -370,10 +233,7 @@ function pickTotals(
  * ignored, and Total (LGD) / Total (Moiss.) are used as-is (already metal +
  * diamond combined) so nothing is double counted.
  */
-export function parseJewelryQuotation(
-  text: string,
-  usdInrRate: number
-): QuotedItem[] {
+export function parseJewelryQuotation(text: string, usdInrRate: number): QuotedItem[] {
   const rate = usdInrRate > 0 ? usdInrRate : 1;
   const found = new Map<string, QuotedItem>();
 
@@ -407,7 +267,6 @@ export function parseJewelryQuotation(
   const metalRe =
     /(?:10|14|18|22|24)\s*(?:kt|k|karat|carat)(?![a-zA-Z])|silver(?![a-zA-Z])|(?:platinum|plat|950\s*pt|pt\s*950)(?![a-zA-Z])/gi;
 
-
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
     if (!line) continue;
@@ -425,10 +284,7 @@ export function parseJewelryQuotation(
     }
   }
 
-
   const order: string[] = [];
   for (const m of METALS) for (const s of ["LGD", "Moissanite"]) order.push(`${m.key}-${s}`);
   return order.filter((k) => found.has(k)).map((k) => found.get(k)!);
 }
-
-

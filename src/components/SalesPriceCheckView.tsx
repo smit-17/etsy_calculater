@@ -4,7 +4,13 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { type PricingSettings } from "@/lib/pricing";
+import {
+  type PricingSettings,
+  computeBreakdown,
+  ETSY_FEE_PCT,
+  SHIPPING_OPTIONS,
+  type ShippingType,
+} from "@/lib/pricing";
 import { fmtDual } from "@/lib/currency";
 
 type Cur = "usd" | "inr";
@@ -15,15 +21,9 @@ interface Form {
   costCur: Cur;
   price: string;
   priceCur: Cur;
-  discMode: "pct" | "amount";
-  discountPct: string;
-  discountAmt: string;
-  discountAmtCur: Cur;
-  buyerTax: string;
-  buyerTaxCur: Cur;
-  offsiteAds: boolean;
   adsMode: "none" | "saved" | "custom";
   adsCustom: string;
+  shippingType: ShippingType;
 }
 
 const EMPTY: Form = {
@@ -32,15 +32,9 @@ const EMPTY: Form = {
   costCur: "usd",
   price: "",
   priceCur: "usd",
-  discMode: "pct",
-  discountPct: "",
-  discountAmt: "",
-  discountAmtCur: "usd",
-  buyerTax: "",
-  buyerTaxCur: "usd",
-  offsiteAds: false,
   adsMode: "saved",
   adsCustom: "",
+  shippingType: "single",
 };
 
 const num = (v: string) => {
@@ -48,13 +42,7 @@ const num = (v: string) => {
   return Number.isFinite(n) ? n : 0;
 };
 
-function CurrencyToggle({
-  value,
-  onChange,
-}: {
-  value: Cur;
-  onChange: (c: Cur) => void;
-}) {
+function CurrencyToggle({ value, onChange }: { value: Cur; onChange: (c: Cur) => void }) {
   return (
     <div className="flex shrink-0 overflow-hidden rounded-md border border-border">
       {(["usd", "inr"] as Cur[]).map((c) => (
@@ -63,9 +51,7 @@ function CurrencyToggle({
           type="button"
           onClick={() => onChange(c)}
           className={`h-11 w-10 text-sm font-semibold transition-colors ${
-            value === c
-              ? "bg-primary text-primary-foreground"
-              : "bg-background text-muted-foreground hover:bg-muted"
+            value === c ? "bg-primary text-primary-foreground" : "bg-background text-muted-foreground hover:bg-muted"
           }`}
         >
           {c === "usd" ? "$" : "₹"}
@@ -77,166 +63,48 @@ function CurrencyToggle({
 
 export function SalesPriceCheckView({ settings }: { settings: PricingSettings }) {
   const [form, setForm] = useState<Form>(EMPTY);
-  const [checked, setChecked] = useState<Form | null>(null);
 
   const rate = settings.usdInrRate > 0 ? settings.usdInrRate : 1;
   const set = (patch: Partial<Form>) => setForm({ ...form, ...patch });
   const toUsd = (v: string, cur: Cur) => (cur === "inr" ? num(v) / rate : num(v));
 
-  /** Live preview of the entered values (before pressing Check). */
-  const live = useMemo(() => {
-    const S = toUsd(form.price, form.priceCur);
-    let pct: number;
-    let amt: number;
-    if (form.discMode === "amount") {
-      amt = toUsd(form.discountAmt, form.discountAmtCur);
-      pct = S + amt > 0 ? (amt / (S + amt)) * 100 : 0;
-    } else {
-      pct = num(form.discountPct);
-      amt = pct > 0 && pct < 100 ? (S * pct) / (100 - pct) : 0;
-    }
-    return { S, cost: toUsd(form.cost, form.costCur), pct, amt };
-  }, [form, rate]);
+  /** Entered values converted to USD. */
+  const live = useMemo(
+    () => ({ S: toUsd(form.price, form.priceCur), cost: toUsd(form.cost, form.costCur) }),
+    [form, rate],
+  );
 
-  const result = useMemo(() => {
-    if (!checked) return null;
-    const c = checked;
-    const cToUsd = (v: string, cur: Cur) => (cur === "inr" ? num(v) / rate : num(v));
-    const S = cToUsd(c.price, c.priceCur);
-    const cost = cToUsd(c.cost, c.costCur);
-    const buyerTax = cToUsd(c.buyerTax, c.buyerTaxCur);
+  const adsPct = Math.max(
+    0,
+    form.adsMode === "none" ? 0 : form.adsMode === "custom" ? num(form.adsCustom) : settings.adsSpend,
+  );
+  const adsTooHigh = ETSY_FEE_PCT + adsPct >= 100;
 
-    let discountPct: number;
-    let discountAmt: number;
-    if (c.discMode === "amount") {
-      discountAmt = cToUsd(c.discountAmt, c.discountAmtCur);
-      discountPct = S + discountAmt > 0 ? (discountAmt / (S + discountAmt)) * 100 : 0;
-    } else {
-      discountPct = num(c.discountPct);
-      discountAmt =
-        discountPct > 0 && discountPct < 100 ? (S * discountPct) / (100 - discountPct) : 0;
-    }
-
-    const fixedUsd = settings.processingFeeFixedInr / rate;
-
-    const tf = S * (settings.transactionFee / 100);
-    const pf = (S + buyerTax) * (settings.processingFee / 100) + fixedUsd;
-    const reg = S * (settings.regulatoryFee / 100);
-    const gst = (tf + pf + reg) * (settings.sellerFeeGst / 100);
-    const offsite = c.offsiteAds ? S * (settings.offsiteAdsPct / 100) : 0;
-    const tds = S * (settings.tds / 100);
-    const tcs = S * (settings.tcs / 100);
-    const payout = S - tf - pf - reg - gst - offsite - tds - tcs;
-    const payoneer = payout * ((settings.payoneerFee || 0) / 100);
-    const bankReceipt = payout - payoneer;
-    const adsPct =
-      c.adsMode === "none" ? 0 : c.adsMode === "custom" ? num(c.adsCustom) : settings.adsSpend;
-    const ads = S * (adsPct / 100);
-    const revenueAfterFees = S - tf - pf - reg - gst - offsite;
-    const profitBefore =
-      revenueAfterFees -
-      ads -
-      settings.shipping -
-      cost -
-      payoneer -
-      (settings.tdsTcsFinalCost ? tds + tcs : 0);
-    const otherExpense =
-      profitBefore > 0 ? profitBefore * ((settings.otherExpense || 0) / 100) : 0;
-    const adjustedProfit = profitBefore - otherExpense;
-    const tax = adjustedProfit > 0 ? adjustedProfit * (settings.incomeTax / 100) : 0;
-    const net = adjustedProfit - tax;
-    const margin = S > 0 ? (net / S) * 100 : 0;
-    const original = S + discountAmt;
-    const totalFees = tf + pf + reg + gst + offsite;
-
-    return {
-      S,
-      cost,
-      buyerTax,
-      discountPct,
-      discountAmt,
-      original,
-      tf,
-      pf,
-      fixedUsd,
-      reg,
-      gst,
-      offsite,
-      tds,
-      tcs,
-      totalFees,
-      payout,
-      payoneer,
-      bankReceipt,
-      ads,
-      adsPct,
-      profitBefore,
-      otherExpense,
-      adjustedProfit,
-      tax,
-      net,
-      margin,
-      good: margin >= settings.targetNetProfit && net >= (settings.minNetProfit || 0),
+  let result = null;
+  if (live.S > 0 && !adsTooHigh) {
+    const bd = computeBreakdown(
+      live.cost,
+      live.S,
+      { ...settings, shipping: SHIPPING_OPTIONS[form.shippingType].inr / rate },
+      { adsPct },
+    );
+    result = {
+      ...bd,
+      totalCost: bd.productCost + bd.etsyFee + bd.adsSpend + bd.shipping,
+      good: bd.netProfitPct >= settings.targetNetProfit - 1e-9,
     };
-  }, [checked, settings, rate]);
+  }
 
+  const shipping = SHIPPING_OPTIONS[form.shippingType];
   const lines: [string, string, boolean?][] = result
     ? [
-        ["Product Cost", fmtDual(result.cost)],
-        ...(result.discountAmt > 0
-          ? ([
-              ["Original Etsy Price", fmtDual(result.original)],
-              [
-                `Discount (${result.discountPct.toFixed(2)}%)`,
-                `− ${fmtDual(result.discountAmt)}`,
-              ],
-            ] as [string, string][])
-          : []),
-        ["Selling Price", fmtDual(result.S), true],
-        [`Etsy Transaction Fee (${settings.transactionFee}%)`, `− ${fmtDual(result.tf)}`],
-        [
-          `Payment Processing Fee (${settings.processingFee}% + ₹${settings.processingFeeFixedInr})`,
-          `− ${fmtDual(result.pf)}`,
-        ],
-        [`Regulatory Fee (${settings.regulatoryFee}%)`, `− ${fmtDual(result.reg)}`],
-        ...(settings.sellerFeeGst > 0
-          ? ([["GST on Seller Fees", `− ${fmtDual(result.gst)}`]] as [string, string][])
-          : []),
-        ...(result.offsite > 0
-          ? ([
-              [`Offsite Ads (${settings.offsiteAdsPct}%)`, `− ${fmtDual(result.offsite)}`],
-            ] as [string, string][])
-          : []),
-        ["Total Etsy Fees", `− ${fmtDual(result.totalFees)}`, true],
-        [`TDS (${settings.tds}%)`, `− ${fmtDual(result.tds)}`],
-        [`TCS (${settings.tcs}%)`, `− ${fmtDual(result.tcs)}`],
-        ["Expected Etsy Cash Payout", fmtDual(result.payout), true],
-        [`Payoneer Fee (${settings.payoneerFee}%)`, `− ${fmtDual(result.payoneer)}`],
-        ["Expected Bank Receipt", fmtDual(result.bankReceipt), true],
-        [`Average Ads Cost (${result.adsPct}%)`, `− ${fmtDual(result.ads)}`],
-        ["Shipping Cost", `− ${fmtDual(settings.shipping)}`],
-        ["Product Cost", `− ${fmtDual(result.cost)}`],
-        ...(settings.tdsTcsFinalCost
-          ? ([
-              ["TDS + TCS (final cost)", `− ${fmtDual(result.tds + result.tcs)}`],
-            ] as [string, string][])
-          : []),
-        ["Profit Before Income Tax", fmtDual(result.profitBefore), true],
-        ...((settings.otherExpense || 0) > 0
-          ? ([
-              [
-                `Other Business Expense (${settings.otherExpense}%)`,
-                `− ${fmtDual(result.otherExpense)}`,
-              ],
-              [
-                "Adjusted Profit Before Income Tax",
-                fmtDual(result.adjustedProfit),
-                true,
-              ],
-            ] as [string, string, boolean?][])
-          : []),
-        [`Income Tax (${settings.incomeTax}%)`, `− ${fmtDual(result.tax)}`],
-        ["Final Net Profit", fmtDual(result.net), true],
+        ["Selling Price", fmtDual(result.sellingPrice), true],
+        ["Product Cost", fmtDual(result.productCost)],
+        [`Etsy Fee (${ETSY_FEE_PCT}%)`, fmtDual(result.etsyFee)],
+        ...(adsPct > 0 ? ([[`Ads Cost (${adsPct}%)`, fmtDual(result.adsSpend)]] as [string, string][]) : []),
+        [`Shipping Charges (${shipping.label} ₹${shipping.inr.toLocaleString("en-IN")})`, fmtDual(result.shipping)],
+        ["Total Cost", fmtDual(result.totalCost), true],
+        ["Gross Profit", fmtDual(result.netProfit), true],
       ]
     : [];
 
@@ -246,15 +114,13 @@ export function SalesPriceCheckView({ settings }: { settings: PricingSettings })
         <CardHeader>
           <CardTitle className="font-display text-xl">Sales Price Check</CardTitle>
           <p className="text-sm text-muted-foreground">
-            Enter a real selling price and product cost in $ or ₹ — see the full money flow in
-            both currencies using your saved Pricing Logic.
+            Enter a real selling price and product cost in $ or ₹ — see the full money flow in both currencies using
+            your saved Pricing Logic.
           </p>
         </CardHeader>
         <CardContent className="grid sm:grid-cols-2 gap-4">
           <div className="sm:col-span-2">
-            <Label className="text-xs uppercase tracking-wider text-muted-foreground">
-              Product Name
-            </Label>
+            <Label className="text-xs uppercase tracking-wider text-muted-foreground">Product Name</Label>
             <Input
               value={form.name}
               onChange={(e) => set({ name: e.target.value })}
@@ -264,9 +130,7 @@ export function SalesPriceCheckView({ settings }: { settings: PricingSettings })
           </div>
 
           <div>
-            <Label className="text-xs uppercase tracking-wider text-muted-foreground">
-              Product Cost
-            </Label>
+            <Label className="text-xs uppercase tracking-wider text-muted-foreground">Product Cost</Label>
             <div className="mt-1.5 flex gap-2">
               <Input
                 type="number"
@@ -279,15 +143,11 @@ export function SalesPriceCheckView({ settings }: { settings: PricingSettings })
               />
               <CurrencyToggle value={form.costCur} onChange={(c) => set({ costCur: c })} />
             </div>
-            <p className="mt-1 text-xs text-muted-foreground tabular-nums">
-              {fmtDual(live.cost)}
-            </p>
+            <p className="mt-1 text-xs text-muted-foreground tabular-nums">{fmtDual(live.cost)}</p>
           </div>
 
           <div>
-            <Label className="text-xs uppercase tracking-wider text-muted-foreground">
-              Selling Price
-            </Label>
+            <Label className="text-xs uppercase tracking-wider text-muted-foreground">Selling Price</Label>
             <div className="mt-1.5 flex gap-2">
               <Input
                 type="number"
@@ -304,88 +164,22 @@ export function SalesPriceCheckView({ settings }: { settings: PricingSettings })
           </div>
 
           <div className="sm:col-span-2">
-            <Label className="text-xs uppercase tracking-wider text-muted-foreground">
-              Discount
-            </Label>
-            <div className="mt-1.5 flex flex-wrap items-center gap-2">
-              {(
-                [
-                  ["pct", "Discount %"],
-                  ["amount", "Discount Amount"],
-                ] as ["pct" | "amount", string][]
-              ).map(([mode, label]) => (
-                <Button
-                  key={mode}
-                  type="button"
-                  variant={form.discMode === mode ? "default" : "outline"}
-                  className="h-10"
-                  onClick={() => set({ discMode: mode })}
-                >
-                  {label}
-                </Button>
+            <Label className="text-xs uppercase tracking-wider text-muted-foreground">Shipping Charges</Label>
+            <select
+              value={form.shippingType}
+              onChange={(e) => set({ shippingType: e.target.value as ShippingType })}
+              className="mt-1.5 block h-11 w-full rounded-md border border-input bg-background px-2 text-sm sm:max-w-xs"
+            >
+              {Object.entries(SHIPPING_OPTIONS).map(([key, o]) => (
+                <option key={key} value={key}>
+                  {o.label} – ₹{o.inr.toLocaleString("en-IN")}
+                </option>
               ))}
-              {form.discMode === "pct" ? (
-                <div className="flex items-center gap-2">
-                  <Input
-                    type="number"
-                    step="0.01"
-                    inputMode="decimal"
-                    value={form.discountPct}
-                    placeholder="30"
-                    onChange={(e) => set({ discountPct: e.target.value })}
-                    className="h-11 w-28 text-right"
-                  />
-                  <span className="text-sm text-muted-foreground">%</span>
-                </div>
-              ) : (
-                <div className="flex gap-2">
-                  <Input
-                    type="number"
-                    step="0.01"
-                    inputMode="decimal"
-                    value={form.discountAmt}
-                    placeholder={form.discountAmtCur === "usd" ? "50" : "4750"}
-                    onChange={(e) => set({ discountAmt: e.target.value })}
-                    className="h-11 w-32 text-right"
-                  />
-                  <CurrencyToggle
-                    value={form.discountAmtCur}
-                    onChange={(c) => set({ discountAmtCur: c })}
-                  />
-                </div>
-              )}
-            </div>
-            <p className="mt-1.5 text-xs text-muted-foreground tabular-nums">
-              Discount: {live.pct.toFixed(2)}% | {fmtDual(live.amt)} · Original{" "}
-              {fmtDual(live.S + live.amt)}
-            </p>
+            </select>
           </div>
 
           <div className="sm:col-span-2">
-            <Label className="text-xs uppercase tracking-wider text-muted-foreground">
-              Buyer Tax (optional)
-            </Label>
-            <div className="mt-1.5 flex gap-2 sm:max-w-xs">
-              <Input
-                type="number"
-                step="0.01"
-                inputMode="decimal"
-                value={form.buyerTax}
-                placeholder="0"
-                onChange={(e) => set({ buyerTax: e.target.value })}
-                className="h-11"
-              />
-              <CurrencyToggle
-                value={form.buyerTaxCur}
-                onChange={(c) => set({ buyerTaxCur: c })}
-              />
-            </div>
-          </div>
-
-          <div className="sm:col-span-2">
-            <Label className="text-xs uppercase tracking-wider text-muted-foreground">
-              Ads Spend
-            </Label>
+            <Label className="text-xs uppercase tracking-wider text-muted-foreground">Ads Spend</Label>
             <div className="mt-1.5 flex flex-wrap items-center gap-2">
               {(
                 [
@@ -416,27 +210,13 @@ export function SalesPriceCheckView({ settings }: { settings: PricingSettings })
               )}
             </div>
           </div>
-          <label className="sm:col-span-2 flex items-center justify-between rounded-xl border border-border p-3">
-            <span className="text-sm font-medium">Offsite Ads on this order</span>
-            <input
-              type="checkbox"
-              checked={form.offsiteAds}
-              onChange={(e) => set({ offsiteAds: e.target.checked })}
-              className="h-5 w-5 accent-primary"
-            />
-          </label>
+          {adsTooHigh && (
+            <p className="sm:col-span-2 text-sm font-medium text-destructive">
+              Etsy fee ({ETSY_FEE_PCT}%) + Ads must stay below 100%.
+            </p>
+          )}
           <div className="sm:col-span-2 flex gap-3">
-            <Button className="flex-1 h-12" onClick={() => setChecked(form)}>
-              Check Sale Price
-            </Button>
-            <Button
-              variant="outline"
-              className="h-12"
-              onClick={() => {
-                setForm(EMPTY);
-                setChecked(null);
-              }}
-            >
+            <Button variant="outline" className="h-12" onClick={() => setForm(EMPTY)}>
               Reset
             </Button>
           </div>
@@ -446,9 +226,7 @@ export function SalesPriceCheckView({ settings }: { settings: PricingSettings })
       {result && (
         <Card className="shadow-soft border-border/60">
           <CardHeader className="flex flex-row items-center justify-between gap-3 space-y-0">
-            <CardTitle className="font-display text-xl">
-              {checked?.name?.trim() || "Breakdown"}
-            </CardTitle>
+            <CardTitle className="font-display text-xl">{form.name.trim() || "Breakdown"}</CardTitle>
             <Badge
               className={
                 result.good
@@ -472,17 +250,13 @@ export function SalesPriceCheckView({ settings }: { settings: PricingSettings })
               </div>
             ))}
             <div className="flex flex-wrap items-baseline justify-between gap-2 rounded-lg bg-primary/10 px-3 py-3 mt-2">
-              <span className="font-semibold">Net Profit Margin</span>
-              <span
-                className={`tabular-nums text-lg font-bold ${
-                  result.good ? "text-success" : "text-destructive"
-                }`}
-              >
-                {result.margin.toFixed(2)}%
+              <span className="font-semibold">Gross Margin %</span>
+              <span className={`tabular-nums text-lg font-bold ${result.good ? "text-success" : "text-destructive"}`}>
+                {result.netProfitPct.toFixed(2)}%
               </span>
             </div>
             <p className="px-3 pt-1 text-xs text-muted-foreground">
-              Target net profit: {settings.targetNetProfit}% · USD/INR {settings.usdInrRate}
+              Target margin: {settings.targetNetProfit}% · USD/INR {settings.usdInrRate}
             </p>
           </CardContent>
         </Card>
